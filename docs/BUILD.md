@@ -18,6 +18,7 @@ SDK 已安装时可跳过 sdkmanager。使用其他版本时设置 `ANDROID_PLAT
 | --- | --- | --- |
 | `debug` | `org.study.shizheng.quiz.dev` | 自动创建或复用本机的开发密钥，供开发测试 |
 | `unsigned` | `org.study.shizheng.quiz.personal` | 生成对齐的未签名包，签名后方可安装 |
+| `unsigned-upgrade` | `org.study.shizheng.quiz` | 校验原包名构建流程，未签名，不能直接安装 |
 | `standalone` | `org.study.shizheng.quiz.personal` | 使用自行提供的独立版密钥 |
 | `upgrade` | `org.study.shizheng.quiz` | 使用 v1.2.1 等旧版的原签名 |
 
@@ -28,15 +29,21 @@ SDK 已安装时可跳过 sdkmanager。使用其他版本时设置 `ANDROID_PLAT
 如果旧版是自己在 Ubuntu 上打包的，请保留旧目录。原构建脚本默认将签名保存在旧工程下的 `build/study.p12` 和 `build/study.pass`。切勿公开这些文件。
 
 ```bash
-old="$HOME/旧工程/StudyQuiz/build"
-KEY_FILE="$old/study.p12" PASS_FILE="$old/study.pass" bash scripts/build.sh upgrade
+old="$HOME/旧工程/StudyQuiz"
+bash scripts/build.sh upgrade "$old"
 ```
 
-将路径换成原工程实际位置。可用下面两条命令核对新旧证书的 SHA-256 指纹。
+把 `old` 换成原工程实际路径，也可直接传入旧版 `build` 目录。v1.4.0 的输出文件为 `build/apk/HEU-PracticeMiniProgram-v1.4.0-upgrade.apk`。如旧版安装包保存在签名文件旁的 `StudyQuiz.apk`，脚本会核对包名和证书，核对失败时不输出新包。旧 APK 在其他位置时可指定其路径。缺少旧 APK 时，只能验证新包自身的签名。
+
+```bash
+OLD_APK="$HOME/原版.apk" bash scripts/build.sh upgrade "$old"
+```
+
+自定义密钥位置时可省略目录参数，使用 `KEY_FILE` 与 `PASS_FILE` 指定原文件的绝对路径。也可手动核对新旧证书的 SHA-256 指纹。
 
 ```bash
 signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-"$signer" verify --print-certs "$old/StudyQuiz.apk"
+"$signer" verify --print-certs "$old/build/StudyQuiz.apk"
 "$signer" verify --print-certs build/apk/*-upgrade.apk
 ```
 

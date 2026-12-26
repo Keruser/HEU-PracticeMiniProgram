@@ -86,12 +86,24 @@ if(!Array.isArray(st.essayPlan)){
  if(st.essayDeck){st.essayLegacy=st.essayDeck;st.essayDeck=null}
 }else st.essayPlan=[...new Set(st.essayPlan.filter(id=>essayById.has(id)))];
 for(const field of ['essayOutlines','essayWords','essayDrafts'])if(!st[field]||typeof st[field]!=='object')st[field]={};
-const bankNames={core:'核心题库',G:'习思想概论',F:'法治思想',Y:'雨课堂习题',W:'十五五纲要',S:'补充练习',all:'全部题库'};
+const bankNames={core:'核心题库',J:'济海湾专题',G:'习思想概论',F:'法治思想',Y:'雨课堂习题',W:'十五五纲要',S:'补充练习',all:'全部题库'};
 const modeNames={seq:'顺序练习',rand:'随机练习',exam:'模拟考试',read:'背题模式',wrong:'错题重练',favorite:'收藏练习',retry:'本轮错题',special:'专项练习'};
 const kinds=['single','multiple','judge'],letters='ABCDEFGHIJ';
-const sourceNames=['','考试题及答案 (1).pdf','题库试题 (1).pdf','题库3.pdf','题库1.pdf','雨课堂课堂习题','十五五规划纲要第一篇'];
+const sourceNames=['','考试题及答案 (1).pdf','题库试题 (1).pdf','题库3.pdf','题库1.pdf','雨课堂课堂习题','十五五规划纲要第一篇','济海湾专题_分章考题'];
 const sets={all:list,core:list.filter(q=>q.id[0]==='G'||q.id[0]==='F')};for(let k of ['G','F','Y','W','S'])sets[k]=list.filter(q=>q.id[0]===k);
-if(!sets[st.scope])st.scope='core';
+// J includes five shared IDs. The chapter range is saved in the existing scope field.
+sets.J=list.filter(q=>q.jh).sort((a,b)=>a.jh.ch-b.jh.ch||a.jh.no-b.jh.no);
+const topicScopes=['J'];
+for(const q of sets.J){
+ const key='J'+q.jh.ch;
+ if(!sets[key]){sets[key]=[];topicScopes.push(key)}
+ sets[key].push(q);
+}
+const isTopic=key=>topicScopes.includes(key);
+const topicChapter=key=>key==='J'?'全部章节':sets[key][0].jh.chapter;
+const scopeName=key=>bankNames[key]||bankNames.J+' · '+topicChapter(key);
+const topicPosition=q=>q.jh.chapter+' · 第 '+q.jh.no+' 题';
+if(!Object.prototype.hasOwnProperty.call(sets,st.scope))st.scope='core';
 if(st.session&&(!st.session.ids||!st.session.ids.length||st.session.ids.some(id=>!byId.has(id))))st.session=null;
 function dateKey(){let d=new Date();return [d.getFullYear(),d.getMonth()+1,d.getDate()].join('-')}
 function percent(n,total){return total?Math.round(n*100/total)+'%':'—'}
@@ -241,7 +253,7 @@ function currentAiContext(qid){
   return optionView(q,a&&a.answered?a.chosen:[],!!(a&&a.answered),st.session.orders[qid]);
  }
  if(screen==='detail'&&detail&&detail.q.id===qid){
-  return optionView(q,detail.entry?detail.entry[1]:[],!!detail.entry,reviewOrder(detail.entry));
+  return optionView(q,detail.entry?detail.entry[1]:[],!!detail.entry,detail.order);
  }
  return null;
 }
@@ -664,25 +676,46 @@ function essayGrid(){
  sheet('背诵题单',`<div class="row legend"><span class="pass">已背熟</span><span class="done">模糊</span><span class="fail">没记住</span><span>未背</span></div><div class="numberGrid num">${nums}</div>`,button('nav:essay','返回章节目录','ghost full'),'grid');
 }
 
+function topicPicker(context){
+ const active=context==='config'?config.scope:context==='banks'?bankFilter:st.scope;
+ const rows=topicScopes.map(key=>{
+   const items=sets[key],done=doneCount(items),all=key==='J';
+   const title=all?'单选、多选、判断':items[0].jh.title;
+   return button('chapter:'+key+':'+context,`<span class="fill"><span class="between"><b>${topicChapter(key)}</b><small class="num">${done} / ${items.length}</small></span><small>${esc(title)}</small>${track(done,items.length)}</span>`,
+    'listrow bankpick jh-pick '+(key===active?'on':''),'aria-pressed="'+(key===active)+'"')
+ }).join('');
+ sheet('济海湾专题 · 选择章节',`<p class="tip">共 ${topicScopes.length-1} 章，右侧为已练题数 / 总题数。原资料未列第八章练习。</p><div class="stack">${rows}</div>`,'',context==='config'?'chapter-config':'chapters')
+}
+function chapterButton(key,context){
+ const title=topicChapter(key)+(key==='J'?'':' · '+sets[key][0].jh.title);
+ return button('chapters:'+context,`<span class="fill clip">${esc(title)}</span><span class="trail">选章节${ico('down')}</span>`,'full between jh-select');
+}
+function topicCard(){
+ const active=isTopic(st.scope),key=active?st.scope:'J';
+ const subtitle=key==='J'?`${topicScopes.length-1} 章 · 已练 ${doneCount(sets.J)} / ${sets.J.length} 题`:sets[key][0].jh.title;
+ return `<div class="card topic-card">${line('chapters:home','book',scopeName(key),esc(subtitle),active?'切换章节':'分章练习','blue')}</div>`;
+}
 function home(){
  const a=sets[st.scope],n=doneCount(a),p=picked(a),s=st.session;
  const tile=(m,ic,t,sub,c)=>button('setup:'+m,badge(ic,c)+`<span><b>${t}</b><small>${sub}</small></span>`,'tile left card');
  const top=`<header class="top between"><div class="row"><span class="mark">${ico('book')}</span><h1>思政刷题</h1></div><div class="row tight">${round('search','search','搜索题目')}${round('prefs','tune','刷题设置')}</div></header>`;
- const resume=s&&s.scopeName===bankNames[st.scope];
+ const resume=s&&s.scopeName===scopeName(st.scope);
  let prompt=s?`<div class="card between inset"><div class="fill"><b>${s.name}</b><small style="display:block">${s.scopeName} · 第 ${s.idx+1} / ${s.ids.length} 题</small></div>${button('resume','继续'+ico('arrow'),'soft compact')}</div>`:'';
- return top+`<section class="hero">${button('scope',bankNames[st.scope]+ico('down'),'scope')}
+ return top+`<section class="hero">${button('scope',scopeName(st.scope)+ico('down'),'scope')}
  <div class="row num"><b class="big">${n}</b><span class="sub">/ ${a.length} 题已练</span></div>${track(n,a.length)}
  ${button(resume?'resume':'quick',(resume?(s.exam?'继续考试':s.read?'继续背题':'继续练习'):(n?'接着练习':'开始练习'))+ico('arrow'),'go')}</section>
  ${s?prompt+gap:''}${metrics([[st.day[dateKey()]||0,'今日作答'],[percent(p.correct,p.total),'答题正确率'],[wrongList().length,'待复习错题']])}
+ ${topicCard()}
  ${section('练习模式',button('scope','切换题库'+ico('next'),'link'))}
  <div class="grid2">${tile('seq','list','顺序练习','按题号逐题练习','')}${tile('rand','random','随机练习','随机组一轮题','blue')}${tile('read','book','背题模式','直接查看答案','green')}${tile('exam','exam','模拟考试','计时交卷评分','gold')}</div>
- ${section('按题型练习')}<div class="card">${kinds.map((t,i)=>{let arr=a.filter(q=>q.type===t),done=doneCount(arr);return button('kind:'+t, badge(t,['','blue','green'][i])+`<div class="fill"><div class="between"><b>${E.TYPE_LABEL[t]}</b><small class="num">${done} / ${arr.length}</small></div>${track(done,arr.length)}</div><span class="trail">${ico('next')}</span>`,'listrow')}).join('')}</div>
+ ${section('按题型练习')}<div class="card">${kinds.map((t,i)=>{let arr=a.filter(q=>q.type===t),done=doneCount(arr);if(!arr.length)return '';return button('kind:'+t, badge(t,['','blue','green'][i])+`<div class="fill"><div class="between"><b>${E.TYPE_LABEL[t]}</b><small class="num">${done} / ${arr.length}</small></div>${track(done,arr.length)}</div><span class="trail">${ico('next')}</span>`,'listrow')}).join('')}</div>
  ${!storageOK?'<div class="notice">设备存储不可用，请保留本次页面。</div>':''}${nav()}`
 }
 function scopePicker(context='home'){
- const chosen=context==='config'?config.scope:st.scope;
+ const range=context==='config'?config.scope:st.scope,chosen=isTopic(range)?'J':range;
  const desc={
   core:'习思想概论与法治思想，按原卷答案及校订判分',
+  J:'按原资料章节、题号和参考答案练习，可单独选章',
   G:'《题库1》《题库3》合并去重',
   F:'《考试题及答案》中的法治思想专题',
   Y:'独立专题 · 雨课堂 13 次课随堂习题去重清洗版',
@@ -709,7 +742,8 @@ function showSetup(){
  const pool=viewPool(),n=c.count==='all'?pool.length:Math.min(pool.length,Number(c.count));
  const subtitle=t=>`<div class="section"><h3>${t}</h3></div>`;
  const switchBtn=(key,name)=>button('cfg:'+key,`<span>${name}</span><span class="switch ${c[key]?'on':''}"></span>`,'full setting','role="switch" aria-checked="'+c[key]+'"');
- const opts=(!special?button('cfg:scope',`<b>${bankNames[c.scope]}</b><span class="trail">切换题库 ${ico('next')}</span>`,'full between ghost compact'):'')+
+ const opts=(!special?button('cfg:scope',`<b>${scopeName(c.scope)}</b><span class="trail">切换题库 ${ico('next')}</span>`,'full between ghost compact'):'')+
+ (!special&&isTopic(c.scope)?chapterButton(c.scope,'config'):'')+
  subtitle('题型')+choices('type',typeMap,c.type,'equal')+
  subtitle('本轮题量')+choices('limit',{'10':'10','20':'20','50':'50','100':'100',all:'全部'},c.count,'equal')+
  (exam?subtitle('考试时长')+choices('minutes',{'15':'15 分钟','30':'30 分钟','45':'45 分钟','60':'60 分钟'},c.minutes,'equal'):'')+
@@ -725,8 +759,15 @@ function prepare(items,c,force=false){
    return confirmBox('结束上一轮？',st.session.exam?'上一场考试尚未交卷。开始新练习会放弃未交卷的答案。':'已有作答、错题和收藏会保留，新一轮将替换上次的续练位置。','replace','开始新一轮','暂不替换')
  }
  const ids=items.map(q=>q.id), exam=c.mode==='exam', start=Date.now(), orders={};
- if(st.scramble)for(const q of items)if(q.type!=='judge'&&!q.options.some(o=>/上述|以上|以下均|全都|[A-G]项/.test(o.text)))orders[q.id]=E.shuffle(q.options.map(o=>o.key));
- st.session={name:modeNames[c.mode],mode:c.mode,scopeName:['favorite','wrong','retry'].includes(c.mode)?'复习':bankNames[c.scope],ids,orders,idx:0,exam,read:c.mode==='read',start,deadline:exam?start+c.minutes*60000:0,answered:0,correct:0,wrong:0,details:[],answerState:{},draft:{},seenRead:{}};
+ for(const q of items){
+  if(q.type==='judge')continue;
+  if(st.scramble&&!q.options.some(o=>/上述|以上|以下均|全都|[A-G]项/.test(o.text))){
+   orders[q.id]=E.shuffle(q.options.map(o=>o.key));
+  }else if(isTopic(c.scope)&&q.jh&&q.jh.order.some((key,i)=>q.options[i].key!==key)){
+   orders[q.id]=q.jh.order.slice();
+  }
+ }
+ st.session={name:modeNames[c.mode],mode:c.mode,scopeName:['favorite','wrong','retry'].includes(c.mode)?'复习':scopeName(c.scope),ids,orders,idx:0,exam,read:c.mode==='read',start,deadline:exam?start+c.minutes*60000:0,answered:0,correct:0,wrong:0,details:[],answerState:{},draft:{},seenRead:{}};
  pending=null;save();go('quiz')
 }
 let pending=null;
@@ -771,6 +812,25 @@ function localMissteps(view){
  const line=(name,items,cls)=>items.length?`<div class="mistake-row ${cls}"><b>${name}</b><span>${items.map(r=>esc(rowText(r))).join('<br>')}</span></div>`:'';
  return '<div class="mistakes">'+line('误选',view.wrong,'extra')+line('漏选',view.missed,'omitted')+'</div>';
 }
+function topicStamp(q){
+ if(!q.jh)return '';
+ return `<div class="jh-stamp"><b>${ico('book')}济海湾专题</b><span>${topicPosition(q)}</span></div>`;
+}
+function topicSource(q){
+ const view=currentAiContext(q.id);
+ if(!q.jh||!view)return;
+ const j=q.jh;
+ const opts=j.options.map((t,i)=>`<div><b>${letters[i]}.</b> ${esc(t)}</div>`).join('');
+ const original=j.options.length?j.answer:(j.answer==='√'?'√ 正确':'× 错误');
+ const right=view.right.map(r=>q.type==='judge'?r.text:rowText(r)).map(esc).join('<br>');
+ sheet('济海湾原题核对',`<div class="jh-source">${topicStamp(q)}
+ <h3>${esc(j.title)}</h3><small>《${esc(sourceNames[7])}》</small>
+ <p>${j.no}. ${esc(j.stem)}</p>${opts}
+ <div class="jh-answer">原文参考答案　<b>${esc(original)}</b></div>
+ <div class="jh-answer">当前页面答案<br><b>${right}</b></div>
+ ${j.options.length?'<p class="tip">上方保留原资料的选项顺序。请按选项文字与当前页面核对。</p>':''}
+ ${q.note?'<p class="notice">'+esc(q.note)+'</p>':''}</div>`,'','source')
+}
 function qbody(q,chosen,show,marked,ord,lock=false,exam=false){
  const view=optionView(q,chosen,marked,ord),good=marked&&E.grade(q,chosen);
  const options=view.rows.map(o=>{
@@ -790,10 +850,11 @@ function qbody(q,chosen,show,marked,ord,lock=false,exam=false){
    ${q.note?'<p>'+esc(q.note)+'</p>':''}</div>
    ${q.id[0]==='S'?'<p class="tip">本题答案为补充参考，原卷红色选项不作判分依据。</p>':''}
    ${aiPanel(view)}
-   <div class="between evidence"><span class="fill">${esc(srcLabel)}</span>${hasProof?button('proof:'+q.id,'查看原卷'+ico('next'),'link'):''}</div>`
+   ${q.jh?`<div class="between evidence"><span class="fill">${esc(q.jh.chapter+' · '+q.jh.title)}</span>${button('source:'+q.id,'查看原题'+ico('next'),'link')}</div>`:''}
+   ${q.id[0]==='J'?'':`<div class="between evidence"><span class="fill">${esc(srcLabel)}</span>${hasProof?button('proof:'+q.id,'查看原卷'+ico('next'),'link'):''}</div>`}`
  }
- return `<div class="qwrap"><div class="between"><div class="row tight">${tag(q)}${origin}<small>${q.group}</small></div><small class="num">${q.id}</small></div>
- <div class="stem">${esc(q.question)}</div>
+ return `<div class="qwrap"><div class="between"><div class="row tight">${tag(q)}${origin}${q.id[0]==='J'?'':'<small>'+esc(q.group)+'</small>'}</div><small class="num">${q.id}</small></div>
+ ${topicStamp(q)}<div class="stem">${esc(q.question)}</div>
  ${!show&&q.type==='multiple'?'<p class="tip">可选多项，'+(exam?'换题后仍可修改':'选完后点击提交')+'</p>':''}
  <div class="options ${q.type}">${options}</div>${answer}</div>`
 }
@@ -878,17 +939,19 @@ function catalogRows(a,reviewMode=false){
  return '<div class="stack">'+a.slice(0,pageSize).map(q=>{
  const v=st.seen[q.id],err=statsById.get(q.id);
  const status=reviewMode&&review==='wrong'&&err?'错 '+err.wrongCount+' 次 · 连对 '+err.rightCount+'/2':v?(v.last?'已答对':'上次答错'):'未练';
- return button('detail:'+q.id,`<div class="between"><div class="row tight">${tag(q)}<small>${q.group} · ${q.id}</small></div><div class="row tight">${E.isFavoriteV27(q.id)?'<span class="star">'+ico('star')+'</span>':''}<small>${status}</small></div></div><p>${esc(q.question)}</p>`,'catalog card')
+ return button('detail:'+q.id,`<div class="between"><div class="row tight">${tag(q)}<small>${q.id[0]==='J'?'':esc(q.group)+' · '}${q.id}</small></div><div class="row tight">${E.isFavoriteV27(q.id)?'<span class="star">'+ico('star')+'</span>':''}<small>${status}</small></div></div>${topicStamp(q)}<p>${esc(q.question)}</p>`,'catalog card')
  }).join('')+(a.length>pageSize?button('more','再显示 '+Math.min(20,a.length-pageSize)+' 题','ghost'):'')+'</div>'
 }
 function bankResults(){
  let a=sets[bankFilter];const keyword=E.normalizeText(query);
  if(typeFilter!=='all')a=a.filter(q=>q.type===typeFilter);
- if(keyword)a=a.filter(q=>q.id.toLowerCase().includes(keyword)||q.normalized.includes(keyword)||q.options.some(o=>E.normalizeText(o.text).includes(keyword)));
+ if(keyword)a=a.filter(q=>q.id.toLowerCase().includes(keyword)||q.normalized.includes(keyword)||q.options.some(o=>E.normalizeText(o.text).includes(keyword))||
+   (q.jh&&E.normalizeText('济海湾专题'+q.jh.chapter+q.jh.title+'第'+q.jh.no+'题').includes(keyword)));
  return section('共 '+a.length+' 题',button('notes','题库说明'+ico('info'),'link'))+catalogRows(a)
 }
 function banks(){return title('题库',button('notes','来源与校订'+ico('next'),'link'))+`<div class="bar"><label class="row search">${ico('search')}<input type="search" id="search" placeholder="搜索题干、选项或编号" value="${esc(query)}" autocomplete="off" aria-label="搜索题目"></label>
- ${choices('bankFilter',{all:'全部',G:'习思想',F:'法治',Y:'雨课堂',W:'十五五',S:'补充'},bankFilter,'bankchips')}<div style="height:9px"></div>
+ ${choices('bankFilter',{all:'全部',core:'核心',J:'济海湾',Y:'雨课堂',G:'习思想',F:'法治',W:'十五五',S:'补充'},isTopic(bankFilter)?'J':bankFilter,'bankchips')}
+ ${isTopic(bankFilter)?chapterButton(bankFilter,'banks'):''}<div style="height:9px"></div>
  <div class="seg">${Object.entries(typeMap).map(([k,t])=>button('filter:'+k,k==='all'?'全部题型':t,t&&k===typeFilter?'on':'')).join('')}</div></div>
  <div id="bank-results">${bankResults()}</div>${nav()}`}
 function reviewPage(){
@@ -982,7 +1045,7 @@ function me(){
  const a=picked(list), aiReady=!!String(st.ai.key||'').trim(), em=essayMasteryStats(plannedQuestions());
  return title('我的')+metrics([[doneCount(list),'客观题已练'],[em.known,'简答已背熟'],[percent(a.correct,a.total),'答题正确率']])+
  `<div class="card">${line('backup','files','学习数据备份','导出或恢复刷题记录、背诵清单与提纲','','green')}${line('history','clock','学习记录','最近 50 轮练习和考试',st.records.length+' 轮','blue')}${line('review:favorite','star','我的收藏','',favorites().length+' 题','gold')}${line('aiOpen','spark','AI 助手设置（DeepSeek）','错题解析、简答口诀与默写抽查',aiReady?'已配置':'未配置','blue')}${line('prefs','tune','刷题设置','字号、夜间模式、选项顺序、错题清理','','green')}</div>
- ${section('关于题库')}<div class="card">${line('notes','paper','题库来源与校订','客观题 '+list.length+' 题 + 简答 '+essayList.length+' 题')}${line('pending','info','待核题目','未计入练习和考试',window.questionBank.review.length+' 题','gold')}${line('about','book','关于思政刷题','基于 Shiroha Quiz · 定制版 1.3.1','','blue')}</div>
+ ${section('关于题库')}<div class="card">${line('notes','paper','题库来源与校订','客观题 '+list.length+' 题 + 简答 '+essayList.length+' 题')}${line('pending','info','待核题目','未计入练习和考试',window.questionBank.review.length+' 题','gold')}${line('about','book','关于思政刷题','基于 Shiroha Quiz · 定制版 1.4.0','','blue')}</div>
  <p class="tip">答题记录、背诵进度与 API Key 仅保存在这台设备上。清除应用数据或卸载应用会删除本地数据。</p>${nav()}`
 }
 function historyPage(){
@@ -1010,6 +1073,7 @@ function proof(q){
 }
 function showNotes(){
  sheet('题库来源与校订',`<div class="prose"><h3>核心题库 · ${sets.core.length} 题</h3><p>《题库1》是习思想概论的主来源，《题库3》用于核对重复题号与页码。法治思想来自《考试题及答案 (1)》。选项相同但顺序不同的题只留一份。部分表述和年份沿用原卷语境。</p><p>扫描件已转成可搜索的文字。答题后点“查看原卷”，可对照原题、答案和页码。</p>
+ <h3>济海湾专题 · ${sets.J.length} 题</h3><p>《济海湾专题_分章考题》中的选择题和判断题按原顺序收录，可在首页分章练习。第一、二讲没有独立客观题，资料未列第八章。五道同题与概论或雨课堂共用进度，全部题库中各计一次。第十四章第 13 题按原资料保留多选题型，参考答案只列一项。</p>
  <h3>雨课堂习题（独立专题） · ${sets.Y.length} 题</h3><p>整理自哈尔滨工程大学雨课堂 13 次课课堂习题，已剔除 1 道无标准答案的互动投票题及 2 道重复题，修正原课件文字错漏，不导入任何旧作答或错题记录。</p>
  <h3>十五五纲要（独立专题） · ${sets.W.length} 题</h3><p>依据《十五五规划纲要第一篇复习提纲》编制，涵盖时期定位、发展环境、指导方针、六项原则、七项目标、2035 远景及专栏 1 关键指标，每题附有原文依据。</p>
  <h3>简答背诵（独立模块） · ${essayChapters.length} 章 ${essayList.length} 题</h3><p>整理自《习思想复习.docx》，可自选背诵范围，其余题可查阅参考答案。支持自编提纲、按自选原词挖空、三态熟练度标记以及 DeepSeek AI 提炼口诀与默写抽查。</p>
@@ -1019,13 +1083,14 @@ function showNotes(){
 }
 function details(q,entry=null){
  if(screen!=='detail'){detailPrev=screen;scrollBefore=scrollY}
- detail={q,entry};go('detail')
+ const topic=!!(q.jh&&!entry&&detailPrev==='banks'&&isTopic(bankFilter));
+ detail={q,entry,topic,order:topic?q.jh.order:reviewOrder(entry)};go('detail')
 }
 function detailPage(){
  const {q,entry}=detail;
  const ids=wrongList().some(x=>x.id===q.id);
  return header(entry?'答题回顾':'题目详情','detailBack',starButton(q))+
- qbody(q,entry?entry[1]:[],true,!!entry,reviewOrder(entry),true)+
+ qbody(q,entry?entry[1]:[],true,!!entry,detail.order,true)+
  `<div class="fixed qfoot">${ids?button('master:'+q.id,'移出错题本','ghost fill'):button('detailBack','返回','ghost fill')}${button('alone:'+q.id,'单题练习','primary fill')}</div>`
 }
 function render(){
@@ -1038,7 +1103,7 @@ function render(){
 function dismiss(){
  if(modal==='editor'){leaveEditor(true);return}
  if(modal==='restore')backupPending=null;
- if(modal==='scope-config'){showSetup();return}
+ if(modal==='scope-config'||modal==='chapter-config'){showSetup();return}
  hide()
 }
 window.quizBack=function(){
@@ -1058,7 +1123,13 @@ function action(act,el){
  case 'nav':pageSize=20;if(k==='banks'){query='';bankFilter='all';typeFilter='all'}go(k);break;
  case 'search':query='';bankFilter='all';typeFilter='all';pageSize=20;go('banks');$('#search').focus();break;
  case 'scope':scopePicker();break;
- case 'choose':if(v==='config'){config.scope=k;showSetup()}else{st.scope=k;save();go('home');if(st.session)toast('已切换题库，新一轮使用此范围')}break;
+ case 'chapters':topicPicker(k);break;
+ case 'choose':case 'chapter':
+  if(v==='banks'){bankFilter=k;typeFilter='all';pageSize=20;go('banks');break}
+  if(v==='config'){config.scope=k;showSetup();break}
+  st.scope=k;save();go('home');
+  if(st.session)toast('已切换题库，新一轮使用此范围');
+  break;
  case 'quick':promptQuick();break;
  case 'kind':setup('special',k);break;
  case 'setup':setup(k);break;
@@ -1173,12 +1244,13 @@ function action(act,el){
  case 'more':pageSize+=20;render();break;
  case 'detail':case 'noteItem':details(byId.get(k));break;
  case 'detailBack':window.quizBack();break;
- case 'alone':prepare([byId.get(k)],{mode:'special',scope:k[0]});break;
+ case 'alone':prepare([byId.get(k)],{mode:'special',scope:detail.topic?bankFilter:k[0]});break;
  case 'result':historyIndex=+k;returnTo='history';go('result');break;
  case 'resultBack':go(returnTo);break;
  case 'history':go('history');break;
  case 'inspect':{const a=st.records[historyIndex].answers[+k];details(byId.get(a[0]),a);break}
  case 'retry':case 'redo':prepare(st.records[historyIndex].answers.filter(x=>cmd==='redo'||!x[2]).map(x=>byId.get(x[0])),{mode:cmd==='redo'?'seq':'retry',scope:'all'});break;
+ case 'source':topicSource(byId.get(k));break;
  case 'proof':proof(byId.get(k));break;
  case 'zoom':el.classList.toggle('wide');break;
  case 'qmenu':case 'prefs':prefs(screen==='quiz');break;
@@ -1194,7 +1266,7 @@ function action(act,el){
   break;
  }
  case 'applyBackup':restoreBackup();break;
- case 'about':sheet('关于思政刷题',`<div class="prose"><p>思政刷题 1.3.1 · 定制版</p><p>基于 reiqr 的 Shiroha Quiz，内置原卷客观题库、雨课堂习题、十五五纲要专题及习思想简答背诵（14 章 76 题），支持接入 DeepSeek API 进行客观题错题解析、简答题口诀提炼与默写抽查。</p><p class="text">github.com/reiqr/shiroha-quiz<br>源代码采用 GNU GPL v3 许可。题目及截图来自用户提供的资料，权利归原权利人。</p>${button('license','查看软件许可证'+ico('next'),'link')}</div>`);break;
+ case 'about':sheet('关于思政刷题',`<div class="prose"><p>思政刷题 1.4.0 · 定制版</p><p>基于 reiqr 的 Shiroha Quiz，内置原卷客观题库、济海湾专题、雨课堂习题、十五五纲要专题及习思想简答背诵（14 章 76 题），支持接入 DeepSeek API 进行客观题错题解析、简答题口诀提炼与默写抽查。</p><p class="text">github.com/reiqr/shiroha-quiz<br>源代码采用 GNU GPL v3 许可。题目及截图来自用户提供的资料，权利归原权利人。</p>${button('license','查看软件许可证'+ico('next'),'link')}</div>`);break;
  case 'license':sheet('GNU GPL v3','<div class="text mini">'+esc(window.licenseText)+'</div>');break;
  }
 }

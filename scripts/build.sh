@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Build from the Java source and the same offline assets used by the web client.
 set -euo pipefail
+base="$(pwd -P)"
 cd "$(dirname "$0")/.."
 mode="${1:-unsigned}"
 case "$mode" in
-  unsigned|debug|standalone|upgrade) ;;
-  *) echo 'Usage: bash scripts/build.sh [unsigned|debug|standalone|upgrade]' >&2; exit 2 ;;
+  unsigned|unsigned-upgrade|debug|standalone|upgrade) ;;
+  *) echo 'Usage: bash scripts/build.sh [unsigned|unsigned-upgrade|debug|standalone|upgrade] [old-project-or-build-directory]' >&2; exit 2 ;;
 esac
 
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -43,18 +44,29 @@ case "$mode" in
     package=org.study.shizheng.quiz.personal
     label='思政刷题·独立'
     ;;
-  upgrade)
+  upgrade|unsigned-upgrade)
     package=org.study.shizheng.quiz
     label='思政刷题'
     ;;
 esac
 
-if [[ "$mode" == "upgrade" ]]; then
+if [[ "$mode" == "upgrade" || "$mode" == "unsigned-upgrade" ]]; then
   cp "$source" "$manifest"
 else
   sed -e "s/package=\"org.study.shizheng.quiz\"/package=\"$package\"/" \
       -e 's/android:name="\.StudyActivity"/android:name="org.study.shizheng.quiz.StudyActivity"/' \
       -e "s|android:label=\"@string/app_name\"|android:label=\"$label\"|" "$source" > "$manifest"
+fi
+# Resolve the old directory from the caller's working directory. Never write to it.
+if [[ -n "${2:-}" ]]; then
+  if [[ "$mode" != upgrade || -n "${KEY_FILE:-}" || -n "${PASS_FILE:-}" ]]; then
+    echo 'Use the old directory argument only for upgrade, without KEY_FILE or PASS_FILE.' >&2
+    exit 2
+  fi
+  old="$(cd "$base" && cd -- "$2" && pwd -P)"
+  if [[ -s "$old/build/study.p12" ]]; then old="$old/build"; fi
+  KEY_FILE="$old/study.p12"
+  PASS_FILE="$old/study.pass"
 fi
 if [[ "$mode" == "standalone" || "$mode" == "upgrade" ]]; then
   if [[ ! -s "${KEY_FILE:-}" || ! -s "${PASS_FILE:-}" ]]; then
@@ -73,7 +85,7 @@ aapt2 link -o "$tmp/base.apk" -I "$framework" --manifest "$manifest" \
 (cd "$tmp/dex" && zip -q ../base.apk classes.dex)
 zipalign -f 4 "$tmp/base.apk" "$tmp/aligned.apk"
 name="HEU-PracticeMiniProgram-v$version-$mode.apk"
-if [[ "$mode" == unsigned ]]; then
+if [[ "$mode" == unsigned || "$mode" == unsigned-upgrade ]]; then
   mv "$tmp/aligned.apk" "$tmp/$name"
 else
   if [[ "$mode" == debug ]]; then
@@ -92,6 +104,30 @@ else
   "${signer[@]}" sign --ks "$KEY_FILE" --ks-pass "$pass" --v4-signing-enabled false \
     --out "$tmp/$name" "$tmp/aligned.apk"
   "${signer[@]}" verify --verbose --print-certs "$tmp/$name"
+fi
+if [[ "$mode" == upgrade || "$mode" == unsigned-upgrade ]]; then
+  info="$(aapt dump badging "$tmp/$name")"
+  grep -Fq "package: name='$package'" <<< "$info"
+  grep -Fq "versionName='$version'" <<< "$info"
+fi
+if [[ "$mode" == upgrade ]]; then
+  previous="${OLD_APK:-$(dirname -- "$KEY_FILE")/StudyQuiz.apk}"
+  if [[ -s "$previous" || -n "${OLD_APK:-}" ]]; then
+    cert_digest() {
+      "${signer[@]}" verify --print-certs "$1" | awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}'
+    }
+    old_cert="$(cert_digest "$previous")"
+    new_cert="$(cert_digest "$tmp/$name")"
+    old_info="$(aapt dump badging "$previous")"
+    if [[ ! "$old_cert" =~ ^[A-Fa-f0-9]{64}$ || "$old_cert" != "$new_cert" ]] ||
+       ! grep -Fq "package: name='$package'" <<< "$old_info"; then
+      echo '旧 APK 的签名或包名不匹配，已停止。请保留原应用。' >&2
+      exit 1
+    fi
+    echo '已核对原 APK 的签名与包名。'
+  else
+    echo '未提供旧 APK，无法比对原签名。请确认使用原密钥，并在手机显示“更新”时再安装。' >&2
+  fi
 fi
 zipalign -c 4 "$tmp/$name"
 unzip -tq "$tmp/$name"

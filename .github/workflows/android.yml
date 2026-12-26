@@ -28,6 +28,8 @@ jobs:
           fi
       - name: Validate banks, run offline tests and compile
         run: bash scripts/build.sh unsigned
+      - name: Compile original application ID without signing material
+        run: bash scripts/build.sh unsigned-upgrade
 
   release:
     needs: check

@@ -12,10 +12,11 @@ assert.equal(new Set(bank.map(q=>q.id)).size,bank.length);
 assert.equal(bank.filter(q=>q.id.startsWith('Y')).length,106);
 assert.equal(bank.filter(q=>q.id.startsWith('W')).length,40);
 for(const q of bank){
- assert.equal(engine.validateQuestion(q),'正常',q.id);
+ // Chapter 14 explicitly lists a single correct answer under 多选题. Keep this warning visible.
+ assert.equal(engine.validateQuestion(q),q.id==='J1413'?'多选题只有一个答案':'正常',q.id);
  assert.deepEqual([...q.answerKeys],[...q.answer]);
  assert.deepEqual(Array.from(q.answer,k=>q.options.find(o=>o.key===k).text),[...q.answerText]);
- if(q.id[0]==='Y'||q.id[0]==='W'){
+ if(['Y','W','J'].includes(q.id[0])){
   assert.ok(q.sourceText&&q.sourceText.length>0,q.id);
  }else{
   assert.ok(q.proof?.length>0,q.id);
@@ -66,6 +67,7 @@ function run(storage=new Map(),mockFetch=null){
  const check=t=>assert.ok(visible().includes(t),'missing content: '+t);
  return {ctx,storage,press,check,events,visible,state,jobs,elements,back:ctx.quizBack};
 }
+require('./jihaiwan.js')({run,bank});
 const a=run();
 a.check('核心题库');a.press('quick','opt:G001:B','star:G001','next','opt:G002:D','prev','proof:G001');a.check('G001_1.jpg');a.back();a.back();a.press('pause');
 assert.equal(a.state().session.wrong,1);assert.equal(a.state().session.correct,1);
