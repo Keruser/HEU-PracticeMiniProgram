@@ -1,8 +1,10 @@
 # HEU-PracticeMiniProgram · 哈工程思政刷题
 
+[![Android 构建与测试](https://github.com/Keruser/HEU-PracticeMiniProgram/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/Keruser/HEU-PracticeMiniProgram/actions/workflows/android.yml)
+
 面向哈工程《习近平新时代中国特色社会主义思想概论》等课程的个人复习工具。Android 应用内置 **567 道客观题、76 道简答与论述题**，日常刷题、背诵和错题复习都可离线使用。项目由学习者维护，与学校官方无隶属关系。
 
-[下载 Android 安装包](https://github.com/Keruser/HEU-PracticeMiniProgram/releases/latest) · [本地构建](docs/BUILD.md) · [更新记录](CHANGELOG.md) · [提交题目纠错](https://github.com/Keruser/HEU-PracticeMiniProgram/issues/new?template=question.md)
+**[下载 v1.3.1 独立版 APK](https://github.com/Keruser/HEU-PracticeMiniProgram/releases/download/v1.3.1/HEU-PracticeMiniProgram-v1.3.1.apk)** · [最新发布与校验文件](https://github.com/Keruser/HEU-PracticeMiniProgram/releases/latest) · [本地构建](docs/BUILD.md) · [更新记录](CHANGELOG.md) · [提交题目纠错](https://github.com/Keruser/HEU-PracticeMiniProgram/issues/new?template=question.md)
 
 <p align="center">
   <img width="31%" src="docs/images/home.png" alt="练习首页和题库切换">
@@ -60,6 +62,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory build/assets
 | [data](data) | 两份可编辑题库与按专题整理的原题截图 |
 | [scripts](scripts) | 静态资源生成与 APK 构建 |
 | [tests](tests) | 题库校验、乱序解析、进度迁移和离线模拟测试 |
+| [release](release) | 版本清单与发布说明，详见[发布流程](docs/RELEASE.md) |
 
 ## 数据与隐私
 
