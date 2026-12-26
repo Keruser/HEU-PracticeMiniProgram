@@ -1,0 +1,36 @@
+# Local build products and SDKs
+/build/
+**/build/
+.gradle/
+.idea/
+.vscode/
+*.iml
+local.properties
+node_modules/
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+Thumbs.db
+
+# Never commit signing material, secrets, learner data or release binaries.
+*.apk
+*.aab
+*.apks
+*.idsig
+*.dex
+*.class
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pass
+*.pem
+*.key
+keystore.properties
+signing.properties
+.env
+.env.*
+/secrets/
+StudyQuiz_*.json
+/backups/
