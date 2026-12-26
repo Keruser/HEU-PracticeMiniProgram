@@ -1,0 +1,72 @@
+name: Android
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_BUILD_TOOLS: 35.0.0
+  ANDROID_PLATFORM: android-35
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check Android toolchain
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/d8" || ! -s "$ANDROID_HOME/platforms/$ANDROID_PLATFORM/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS"
+          fi
+      - name: Validate banks, run offline tests and compile
+        run: bash scripts/build.sh unsigned
+
+  release:
+    needs: check
+    if: >-
+      github.repository == 'Keruser/HEU-PracticeMiniProgram' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: v')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: android-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify the signed distribution and create a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(jq -er .version release/manifest.json)"
+          blob="$(jq -er .blob release/manifest.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$blob" =~ ^[0-9a-f]{40}$ ]]
+          tag="v$version"
+          apk="HEU-PracticeMiniProgram-$tag.apk"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Existing release left unchanged: $tag"
+            exit 0
+          fi
+          if [[ ! -x "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$ANDROID_BUILD_TOOLS"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/$blob" --jq '.content' | base64 --decode > "$apk"
+          bash scripts/verify-release.sh "$apk"
+          sha256sum "$apk" > SHA256SUMS
+          gh release create "$tag" "$apk" SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --latest --title "思政刷题 $tag · Android" \
+            --notes-file "release/$tag.md"
